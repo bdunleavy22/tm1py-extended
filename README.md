@@ -6,6 +6,14 @@ A TM1py `TM1Service` that signs in through Planning Analytics Workspace (PAW) in
 
 Needs Python 3.10+. TM1py is pinned to [tm1py PR 1498](https://github.com/cubewise-code/tm1py/pull/1498) until it is released, so `git` must be available.
 
+If you have access to this repo, install with:
+
+```bash
+pip install "paw-tm1-service[keyring] @ git+https://github.com/cubewise-na/paw-tm1-service"
+```
+
+Or from a local copy:
+
 ```bash
 pip install path/to/paw-tm1-service
 ```
