@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "paw-tm1-service"
 version = "0.1.0"
 description = "TM1py TM1Service with Planning Analytics Workspace OAuth sign-in"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "TM1py @ git+https://github.com/cubewise-code/tm1py@e5a1929eba1d145d357e4b56ed65223f7b4f0ebd",

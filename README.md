@@ -1,0 +1,72 @@
+# paw-tm1-service
+
+A TM1py `TM1Service` that signs in through Planning Analytics Workspace (PAW) in the browser (OAuth with PKCE) and keeps the access token refreshed mid-session.
+
+## Install
+
+Needs Python 3.10+. TM1py is pinned to [tm1py PR 1498](https://github.com/cubewise-code/tm1py/pull/1498) until it is released, so `git` must be available.
+
+```bash
+pip install path/to/paw-tm1-service
+```
+
+Optional extras:
+
+- `[keyring]`: keep the refresh token in the OS credential store, so later runs sign in without a browser.
+- `[test]`: pytest, for running the tests.
+
+```bash
+pip install -e ".[keyring,test]"
+```
+
+## Setup
+
+Add one section per server to `config.ini`:
+
+```ini
+[my_server]
+base_url = https://<paw-host>/api/v1/tm1/<database>
+use_paw_oauth = true
+paw_client_id = <PAW OAuth client ID>
+paw_client_secret = <PAW OAuth client secret>
+```
+
+- **`base_url`** must be PAW's API route, not TM1's own REST endpoint:
+  - TM1 11 on IBM Cloud: `https://<host>/api/v1/tm1/<database>`
+  - TM1 12 Planning Analytics as a Service: `https://<host>/api/<tenant>/v0/tm1/<database>`
+- **`use_paw_oauth`**: `true` (or `in_memory`) keeps the refresh token for this process only; `keyring` keeps it in the OS credential store (needs the `[keyring]` extra).
+- **`paw_client_secret`**:
+  - **TM1 12 (PAaaS) needs it.** Without it the first sign-in works, but every token refresh fails with `invalid_client: cannot retrieve client credentials`, so a session breaks when its first access token expires. If the PAW client has no secret, register a confidential client (one with a secret).
+  - TM1 11 on IBM Cloud works without it.
+- **Redirect URI**: the PAW OAuth client must have `http://127.0.0.1:8000/oauth/paw/callback` registered, or set `paw_redirect_uri` to the one it has. It must use `127.0.0.1` or `[::1]` with an explicit port, not `localhost`.
+
+`config.ini` holds secrets and is excluded from git.
+
+## Use
+
+```python
+from paw_tm1_service import PawTM1Service
+
+with PawTM1Service(config_file="config.ini", config_section="my_server") as tm1:
+    print(tm1.server.get_server_name())
+```
+
+The first sign-in opens a browser tab, which closes itself afterwards if the browser allows it.
+
+`PawTM1ServiceWithErrors` works the same way and, when a TM1 write fails, adds the process error logs to the exception message.
+
+## Tests
+
+```bash
+pytest
+```
+
+runs the offline tests (no server needed).
+
+```bash
+pytest -m live
+```
+
+runs read-only tests once for every section in `config.ini`, with one browser sign-in per section.
+
+Design decisions are recorded in [DECISIONS.md](DECISIONS.md).
