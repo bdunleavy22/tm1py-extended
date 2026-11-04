@@ -52,6 +52,8 @@ paw_client_secret = <PAW OAuth client secret>
 
 ## Use
 
+With a `config.ini` section:
+
 ```python
 from paw_tm1_service import PawTM1Service
 
@@ -59,9 +61,43 @@ with PawTM1Service(config_file="config.ini", config_section="my_server") as tm1:
     print(tm1.server.get_server_name())
 ```
 
+Or pass the same settings as keyword arguments:
+
+```python
+from paw_tm1_service import PawTM1Service
+
+with PawTM1Service(
+    base_url="https://<paw-host>/api/v1/tm1/<database>",
+    use_paw_oauth="keyring",  # or True for this process only
+    paw_client_id="<PAW OAuth client ID>",
+    paw_client_secret="<PAW OAuth client secret>",
+) as tm1:
+    print(tm1.server.get_server_name())
+```
+
+Any other `TM1Service` argument (e.g. `timeout`, `session_context`) can be passed the same way. When `config_file` is given, its values override keyword arguments with the same name.
+
 The first sign-in opens a browser tab, which closes itself afterwards if the browser allows it.
 
-`PawTM1ServiceWithErrors` works the same way and, when a TM1 write fails, adds the process error logs to the exception message.
+### PawTM1ServiceWithErrors
+
+Takes the same arguments as `PawTM1Service`. When a write that runs a TI process fails (e.g. `use_blob=True` or `use_ti=True`), it adds the process error logs to the exception message:
+
+```python
+from TM1py.Exceptions import TM1pyWriteFailureException, TM1pyWritePartialFailureException
+
+from paw_tm1_service import PawTM1ServiceWithErrors
+
+try:
+    with PawTM1ServiceWithErrors(
+        config_file="config.ini",
+        config_section="my_server",
+        error_log_limit=20,  # lines per error log; omit for all
+    ) as tm1:
+        tm1.cells.write("Sales", {("2026", "Jan", "Revenue"): 100}, use_blob=True)
+except (TM1pyWriteFailureException, TM1pyWritePartialFailureException) as error:
+    print(error.message)  # TM1py's message, then each error log's file name and contents
+```
 
 ## Tests
 
