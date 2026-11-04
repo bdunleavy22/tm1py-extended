@@ -198,7 +198,11 @@ class _RedirectHandler(http.server.BaseHTTPRequestHandler):
         params = parse_qs(parsed.query)
         if parsed.path == self.server.expected_path and ("code" in params or "error" in params):
             self.server.captured = params
-            body = b"Sign-in received. You can close this tab and return to the application."
+            # Browsers may refuse window.close(), so the message stays as the fallback.
+            body = (
+                b"<p>Sign-in received. You can close this tab and return to the application.</p>"
+                b"<script>window.close()</script>"
+            )
         else:
             body = b"Waiting for the sign-in redirect..."
         self.send_response(200)
