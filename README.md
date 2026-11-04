@@ -68,5 +68,3 @@ pytest -m live
 ```
 
 runs read-only tests once for every section in `config.ini`, with one browser sign-in per section.
-
-Design decisions are recorded in [DECISIONS.md](DECISIONS.md).
