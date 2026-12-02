@@ -9,7 +9,8 @@ description = "TM1py TM1Service extras: config files, verbose TI errors, PAW OAu
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "Cubewise" }]
+authors = [{ name = "Ben Dunleavy", email = "bdunleavy@cubewise.com" }]
+maintainers = [{ name = "Cubewise CODE" }]
 requires-python = ">=3.12"
 classifiers = [
     "Programming Language :: Python :: 3",
