@@ -1,45 +1,44 @@
 # tm1py-extended
 
-Quality-of-life additions to [TM1py](https://github.com/cubewise-code/tm1py), in two classes:
+Quality-of-life additions to [TM1py](https://github.com/cubewise-code/tm1py). This README assumes you know TM1py; it only covers what this package adds.
 
-- **`ExtendedTM1Service`**: a drop-in TM1py `TM1Service`.
-- **`ConcurrentTM1Service`**: the same settings, but each call returns a `Task` and runs on a thread as soon as its inputs are ready.
-
-Both add:
-
-- [**Settings from `config.ini`**](#setup): any `TM1Service` argument, read from a section of an ini file.
-- [**PAW sign-in**](#paw-sign-in): sign in through Planning Analytics Workspace in the browser (OAuth with PKCE), with the access token refreshed mid-session.
-- [**Verbose TM1 errors**](#verbose-tm1-errors): when a TI-backed write fails, its process error logs are added to the exception message.
-- [**Concurrent calls**](#concurrent-calls) (`ConcurrentTM1Service` only).
+| Feature | What it adds | Settings | `ExtendedTM1Service` | `ConcurrentTM1Service` |
+|---|---|---|:-:|:-:|
+| 1. [Config file](#1-config-file) | Read any `TM1Service` argument from an ini file section | `config_file`, `config_section` | ✓ | ✓ |
+| 2. [PAW sign-in](#2-paw-sign-in) | Browser sign-in through Planning Analytics Workspace, with the token refreshed mid-session | `use_paw_oauth`, `paw_client_id`, `paw_client_secret`, `paw_redirect_uri` | ✓ | ✓ |
+| 3. [Verbose TM1 errors](#3-verbose-tm1-errors) | Process error logs added to failed TI-backed writes | `verbose_errors`, `error_log_limit` | ✓ | ✓ |
+| 4. [Concurrent calls](#4-concurrent-calls) | Each call runs on a thread as soon as its inputs are ready | `max_workers` | | ✓ |
 
 ## Install
 
-Needs Python 3.12+ and TM1py 2.5.0+, the first release that accepts a callable `access_token`.
-
-If you have access to this repo, install with:
+Needs Python 3.12+ and TM1py 2.5.0+.
 
 ```bash
 pip install "tm1py-extended[keyring] @ git+https://github.com/cubewise-na/tm1py-extended"
 ```
 
-Or from a local copy:
-
-```bash
-pip install path/to/tm1py_extended
-```
-
 Optional extras:
 
-- `[keyring]`: keep the refresh token in the OS credential store, so later runs sign in without a browser.
+- `[keyring]`: keep the PAW refresh token in the OS credential store, so later runs sign in without a browser.
 - `[test]`: pytest, and pandas for the stub tests.
 
-```bash
-pip install -e ".[keyring,test]"
+## The two classes
+
+- **`ExtendedTM1Service`** is a drop-in `TM1Service`. It takes every `TM1Service` argument, plus the settings in the table above.
+- **`ConcurrentTM1Service`** takes the same arguments plus `max_workers`. Its calls return `Task`s instead of values; see [Concurrent calls](#4-concurrent-calls).
+
+```python
+from tm1py_extended import ExtendedTM1Service
+
+with ExtendedTM1Service(address="tm1.example.com", port=12354, ssl=True, user="admin", password="...") as tm1:
+    print(tm1.server.get_server_name())
 ```
 
-## Setup
+## Features
 
-Add one section per server to `config.ini`. A section takes any `TM1Service` argument, plus this package's own settings:
+### 1. Config file
+
+Pass `config_file` and `config_section`, and the section's keys are used as arguments:
 
 ```ini
 [my_server]
@@ -48,73 +47,51 @@ port = 12354
 ssl = true
 user = admin
 password = <password>
-; optional: add process error logs to write failures, up to 20 lines per log
-verbose_errors = true
-error_log_limit = 20
 ```
 
-Comments must be on their own line: `configparser` keeps a trailing `; comment` as part of the value.
+```python
+with ExtendedTM1Service(config_file="config.ini", config_section="my_server") as tm1:
+    ...
+```
 
-True/false settings accept `true`/`false`, `yes`/`no`, `on`/`off` or `1`/`0`.
+- A section takes any `TM1Service` argument and any setting from this package.
+- Values from the file override keyword arguments with the same name.
+- `config_file` without an extension gets `.ini`; a relative path is resolved against the current directory.
+- True/false settings accept `true`/`false`, `yes`/`no`, `on`/`off` or `1`/`0`.
+- Put comments on their own line: `configparser` keeps a trailing `; comment` as part of the value.
 
-`config.ini` holds secrets and is excluded from git.
+### 2. PAW sign-in
 
-### PAW sign-in
-
-To sign in through PAW instead, point `base_url` at PAW and turn on `use_paw_oauth`:
+Signs in through Planning Analytics Workspace in the browser (OAuth with PKCE) and keeps the access token refreshed, so long sessions don't expire. Point `base_url` at PAW's API route and turn on `use_paw_oauth`:
 
 ```ini
 [my_paw_server]
 base_url = https://<paw-host>/api/v1/tm1/<database>
-use_paw_oauth = true
+use_paw_oauth = keyring
 paw_client_id = <PAW OAuth client ID>
 paw_client_secret = <PAW OAuth client secret>
 ```
 
-- **`base_url`** must be PAW's API route, not TM1's own REST endpoint:
-  - TM1 11 on IBM Cloud: `https://<host>/api/v1/tm1/<database>`
-  - TM1 12 Planning Analytics as a Service: `https://<host>/api/<tenant>/v0/tm1/<database>`
-- **`use_paw_oauth`**: `true` (or `in_memory`) keeps the refresh token for this process only; `keyring` keeps it in the OS credential store (needs the `[keyring]` extra).
-- **`paw_client_secret`**:
-  - **TM1 12 (PAaaS) needs it.** Without it the first sign-in works, but every token refresh fails with `invalid_client: cannot retrieve client credentials`, so a session breaks when its first access token expires. If the PAW client has no secret, register a confidential client (one with a secret).
-  - TM1 11 on IBM Cloud works without it.
-- **Redirect URI**: the PAW OAuth client must have `http://127.0.0.1:8000/oauth/paw/callback` registered, or set `paw_redirect_uri` to the one it has. It must use `127.0.0.1` or `[::1]` with an explicit port, not `localhost`.
+| Setting | Meaning |
+|---|---|
+| `base_url` | PAW's API route, not TM1's own REST endpoint. TM1 11 on IBM Cloud: `https://<host>/api/v1/tm1/<database>`. TM1 12 Planning Analytics as a Service: `https://<host>/api/<tenant>/v0/tm1/<database>`. |
+| `use_paw_oauth` | `true` or `in_memory`: keep the refresh token for this process only. `keyring`: keep it in the OS credential store (needs the `[keyring]` extra), so later runs sign in without a browser until it expires. |
+| `paw_client_id` | The PAW OAuth client's ID. Not TM1 12's `application_client_id`. |
+| `paw_client_secret` | **Required for TM1 12.** Without it the first sign-in works, but every token refresh fails with `invalid_client: cannot retrieve client credentials`, so the session breaks when its first token expires. If your PAW client has no secret, register a confidential client. TM1 11 on IBM Cloud works without it. |
+| `paw_redirect_uri` | Defaults to `http://127.0.0.1:8000/oauth/paw/callback`, which must be registered on the PAW client. It must use `127.0.0.1` or `[::1]` with an explicit port, not `localhost`. |
 
-The first sign-in opens a browser tab, which closes itself afterwards if the browser allows it. With `keyring`, later runs sign in without a browser until the refresh token expires.
+The first sign-in opens a browser tab, which closes itself afterwards if the browser allows it. `use_paw_oauth` can't be combined with `access_token`.
 
-## Use
+To sign in without a TM1 service, e.g. to call PAW's own API, use `PawOAuthSession` directly; its module docstring has an example.
 
-With a `config.ini` section:
+### 3. Verbose TM1 errors
 
-```python
-from tm1py_extended import ExtendedTM1Service
+When a write that runs a TI process fails (e.g. `use_blob=True` or `use_ti=True`), TM1py's exception only names the error log files. With `verbose_errors`, their contents are added to the exception message:
 
-with ExtendedTM1Service(config_file="config.ini", config_section="my_server") as tm1:
-    print(tm1.server.get_server_name())
-```
+- **`ExtendedTM1Service`** adds them when the error leaves the `with` block.
+- **`ConcurrentTM1Service`** adds them when the write Task fails, so they're there however the error reaches you.
 
-Or pass the same settings as keyword arguments:
-
-```python
-from tm1py_extended import ExtendedTM1Service
-
-with ExtendedTM1Service(
-    base_url="https://<paw-host>/api/v1/tm1/<database>",
-    use_paw_oauth="keyring",  # or True for this process only
-    paw_client_id="<PAW OAuth client ID>",
-    paw_client_secret="<PAW OAuth client secret>",
-) as tm1:
-    print(tm1.server.get_server_name())
-```
-
-Any other `TM1Service` argument (e.g. `timeout`, `session_context`) can be passed the same way. When `config_file` is given, its values override keyword arguments with the same name.
-
-### Verbose TM1 errors
-
-Set `verbose_errors=True` (or `verbose_errors = true` in `config.ini`). When a write that runs a TI process fails (e.g. `use_blob=True` or `use_ti=True`), the process error logs are added to the exception message:
-
-- **`ExtendedTM1Service`:** when the error leaves the `with` block.
-- **`ConcurrentTM1Service`:** when the write Task fails, so the logs are there however the error reaches you.
+`error_log_limit` caps the lines taken from each log; omit it for all.
 
 ```python
 from TM1py.Exceptions import TM1pyWriteFailureException, TM1pyWritePartialFailureException
@@ -122,20 +99,16 @@ from TM1py.Exceptions import TM1pyWriteFailureException, TM1pyWritePartialFailur
 from tm1py_extended import ExtendedTM1Service
 
 try:
-    with ExtendedTM1Service(
-        config_file="config.ini",
-        config_section="my_server",
-        verbose_errors=True,
-        error_log_limit=20,  # lines per error log; omit for all
-    ) as tm1:
+    with ExtendedTM1Service(config_file="config.ini", config_section="my_server",
+                            verbose_errors=True, error_log_limit=20) as tm1:
         tm1.cells.write("Sales", {("2026", "Jan", "Revenue"): 100}, use_blob=True)
 except (TM1pyWriteFailureException, TM1pyWritePartialFailureException) as error:
     print(error.message)  # TM1py's message, then each error log's file name and contents
 ```
 
-### Concurrent calls
+### 4. Concurrent calls
 
-`ConcurrentTM1Service` takes the same settings plus `max_workers` (default 30), which caps concurrent calls and sets the connection pool size. Each service call returns a `Task` straight away and starts on a thread once any Tasks passed into it have finished:
+`ConcurrentTM1Service` returns a `Task` from every service call straight away, and starts the call on a thread once any Tasks passed into it have finished. `max_workers` (default 30) caps concurrent calls and also sets the connection pool size.
 
 ```python
 from tm1py_extended import ConcurrentTM1Service
@@ -165,7 +138,7 @@ rules = cube.rules                                  # Task of the cube's Rules
 
 A Task can't be used as a plain value: `if task`, `for x in task` and `task == value` raise `TypeError`. Call `.result()` first.
 
-**Errors.** A call whose input Task failed doesn't run; it fails with the same error. Leaving the `with` block waits for every call, then raises an `ExceptionGroup` of the errors nobody retrieved with `result()` or `gather()`. Errors you've already retrieved aren't raised again. A failed Task's traceback starts at the line that created it:
+**Errors.** A call whose input Task failed doesn't run; it fails with the same error. Leaving the `with` block waits for every call, then raises an `ExceptionGroup` of the errors nobody retrieved with `result()` or `gather()`. Errors you've already retrieved aren't raised again. A failed Task's traceback starts at the line that created it.
 
 ```python
 from TM1py.Exceptions import TM1pyRestException
@@ -181,18 +154,16 @@ except* TM1pyRestException as group:
         print(error)
 ```
 
-**Types.** `Task` is exported for your own annotations, e.g. `def total(cube: Task[Cube]) -> ...`. Type checkers and IDEs see each call's return type as a `Task` of TM1py's type, from `tm1py_extended/_services.pyi`. After upgrading TM1py, regenerate it with `python -m tm1py_extended.generate_stub`; `test_stub_is_up_to_date` fails until you do.
+**Types.** Type checkers and IDEs see each call's return type as a `Task` of TM1py's type. `Task` is exported for your own annotations, e.g. `def total(cube: Task[Cube]) -> ...`.
 
-## Tests
-
-```bash
-pytest
-```
-
-runs the offline tests (no server needed).
+## Development
 
 ```bash
-pytest -m live
+pip install -e ".[keyring,test]"
+pytest            # offline tests, no server needed
+pytest -m live    # read-only tests against every section in config.ini
 ```
 
-runs read-only tests once for every section in `config.ini`. Each section signs in once for the shared service; `in_memory` sections sign in once more for the concurrent test.
+Live tests sign in once per `config.ini` section for the shared service; `in_memory` sections sign in once more for the concurrent test. `config.ini` holds secrets and is excluded from git.
+
+The types for `ConcurrentTM1Service` come from `tm1py_extended/_services.pyi`, generated from the installed TM1py. After upgrading TM1py, regenerate it with `python -m tm1py_extended.generate_stub`; `test_stub_is_up_to_date` fails until you do.
