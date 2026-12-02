@@ -10,7 +10,7 @@
 
 ## Install
 
-Needs Python 3.12+. TM1py is pinned to [tm1py PR 1498](https://github.com/cubewise-code/tm1py/pull/1498) until it is released, so `git` must be available.
+Needs Python 3.12+ and TM1py 2.5.0+, the first release that accepts a callable `access_token`.
 
 If you have access to this repo, install with:
 

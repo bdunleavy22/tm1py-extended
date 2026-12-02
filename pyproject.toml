@@ -9,7 +9,7 @@ description = "TM1py TM1Service extras: config files, verbose TI errors, PAW OAu
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "TM1py @ git+https://github.com/cubewise-code/tm1py@e5a1929eba1d145d357e4b56ed65223f7b4f0ebd",
+    "TM1py>=2.5.0",
     "requests",
 ]
 

@@ -25,7 +25,7 @@ class ExtendedRestService(RestService):
         - **namespace** (str): Optional CAM namespace.
         - **cam_passport** (str): The CAM passport.
         - **session_id** (str): TM1SessionId, e.g. q7O6e1w49AixeuLVxJ1GZg.
-        - **access_token** (str|callable): Bearer token, or a zero-argument callable returning one. A callable is called on every request, so a token provider (e.g. an OAuth client) can refresh the token mid-session.
+        - **access_token** (str|callable): Bearer token. A string is sent to start the session and dropped once the server returns a session cookie; if it returns none (e.g. Planning Analytics Workspace's /api/v1/tm1/<database>), the string is sent with every request, until it expires. A zero-argument callable returning the token is called on every request instead, so a token provider (e.g. an OAuth client) can refresh the token mid-session. TM1Service.save_to_file pickles the service, so it fails if the callable cannot be pickled (e.g. a lambda, a nested function or an object holding a threading.Lock).
         - **application_client_id** (str): Planning Analytics Engine (v12) named application client ID created via manage service.
         - **application_client_secret** (str): Planning Analytics Engine (v12) named application secret created via manage service.
         - **api_key** (str): Planning Analytics Engine (v12) API Key from https://cloud.ibm.com/iam/apikeys.
