@@ -168,4 +168,4 @@ pytest -m live    # read-only tests against every section in config.ini
 
 Live tests sign in once per `config.ini` section for the shared service; `in_memory` sections sign in once more for the concurrent test. `config.ini` holds secrets and is excluded from git.
 
-The types for `ConcurrentTM1Service` come from `tm1py_extended/_services.pyi`, generated from the installed TM1py. After upgrading TM1py, regenerate it with `python -m tm1py_extended.generate_stub`; `test_stub_is_up_to_date` fails until you do.
+The types for `ConcurrentTM1Service` come from `tm1py_extended/_services.pyi`, generated from the installed TM1py. After upgrading TM1py, regenerate it on Python 3.14 with `python -m tm1py_extended.generate_stub`; `test_stub_is_up_to_date` fails until you do. Older Pythons write unions differently, so the test only runs on 3.14.

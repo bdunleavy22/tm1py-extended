@@ -1,4 +1,5 @@
 """Tests for ConcurrentTM1Service against a fake TM1 service."""
+import sys
 import threading
 import time
 import traceback
@@ -361,6 +362,7 @@ def test_task_guards():
         pass
 
 
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="stub is generated on 3.14; older versions write unions as typing.Union")
 def test_stub_is_up_to_date():
     stub = Path(generate_stub.__file__).with_name("_services.pyi").read_text(encoding="utf-8")
     assert stub == generate_stub.render(), "_services.pyi is stale; run generate_stub.py"
