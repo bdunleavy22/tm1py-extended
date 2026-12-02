@@ -28,3 +28,15 @@ def read_config_file_section(config_file: Path | str = 'config.ini', section: st
 
     section = section or new_config.default_section
     return new_config[section]
+
+
+def as_bool(value, name: str = "value") -> bool:
+    """Read a bool from a Python value or its config.ini spelling; None and '' are False."""
+    if value is None or isinstance(value, bool):
+        return bool(value)
+    text = str(value).strip().lower()
+    if text in ("", "false", "0", "no", "off"):
+        return False
+    if text in ("true", "1", "yes", "on"):
+        return True
+    raise ValueError(f"{name!r} must be true or false, not {value!r}")

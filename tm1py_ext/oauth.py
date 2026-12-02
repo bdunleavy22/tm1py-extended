@@ -6,12 +6,12 @@ It is deliberately kept outside ``RestService``: the flow is interactive (it ope
 browser), so the calling application decides when an interactive sign-in is
 acceptable, and TM1py itself stays usable headless.
 
-Most callers don't need this module directly: ``PawTM1Service(base_url=...,
+Most callers don't need this module directly: ``ExtendedTM1Service(base_url=...,
 use_paw_oauth=True, paw_client_id=..., paw_client_secret=...)`` creates and signs in
 a session from the ``base_url``. Use it directly for full control::
 
     from TM1py import TM1Service
-    from paw_tm1_service import PawOAuthSession
+    from tm1py_ext import PawOAuthSession
 
     oauth = PawOAuthSession(
         auth_url="https://<host>/oauth2/authorize",
@@ -117,14 +117,14 @@ class KeyringTokenCache(TokenCache):
     opening the browser, until the refresh token expires or is revoked. On Windows the
     token goes to Credential Manager, on macOS to Keychain.
 
-    ``keyring`` is an optional dependency: ``pip install paw-tm1-service[keyring]``.
+    ``keyring`` is an optional dependency: ``pip install tm1py-ext[keyring]``.
 
     ``PawOAuthSession(cache="keyring")`` creates one with a key derived from the
     session's token endpoint, client ID and scope. Construct it yourself only to choose
     the key or service name.
     """
 
-    DEFAULT_SERVICE = "paw_tm1_service"
+    DEFAULT_SERVICE = "tm1py_ext"
     # Windows Credential Manager rejects values over 2560 bytes (1280 UTF-16 characters),
     # and refresh tokens can be longer, so the token is stored in chunks: "<key>" holds
     # the chunk count and "<key>#<n>" holds each chunk.
@@ -143,7 +143,7 @@ class KeyringTokenCache(TokenCache):
             import keyring.errors
         except ImportError as error:
             raise ImportError(
-                "KeyringTokenCache requires the optional 'keyring' package: pip install paw-tm1-service[keyring]"
+                "KeyringTokenCache requires the optional 'keyring' package: pip install tm1py-ext[keyring]"
             ) from error
         if not key:
             raise ValueError("key is required")

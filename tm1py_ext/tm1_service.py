@@ -1,14 +1,47 @@
-from urllib.parse import urlparse
+from TM1py import TM1Service
+from TM1py.Services import (
+    AnnotationService,
+    ApplicationService,
+    CellService,
+    ChoreService,
+    CubeService,
+    DimensionService,
+    ElementService,
+    GitService,
+    HierarchyService,
+    ProcessService,
+    SandboxService,
+    SecurityService,
+    SubsetService,
+    ViewService,
+)
+from TM1py.Services.AuditLogService import AuditLogService
+from TM1py.Services.ConfigurationService import ConfigurationService
+from TM1py.Services.FileService import FileService
+from TM1py.Services.JobService import JobService
+from TM1py.Services.LoggerService import LoggerService
+from TM1py.Services.MessageLogService import MessageLogService
+from TM1py.Services.MetricService import MetricService
+from TM1py.Services.PowerBiService import PowerBiService
+from TM1py.Services.SessionService import SessionService
+from TM1py.Services.ThreadService import ThreadService
+from TM1py.Services.TransactionLogService import TransactionLogService
+from TM1py.Services.UserService import UserService
 
-from TM1py import RestService
+from .errors import WRITE_FAILURES, add_error_logs
+from .rest_service import ExtendedRestService
+from .utils.config import as_bool
 
-from .oauth import DEFAULT_REDIRECT_URI, PawOAuthSession
-from .utils.config import read_config_file_section
 
+class ExtendedTM1Service(TM1Service):
+    """TM1Service that uses ExtendedRestService instead of RestService.
 
-class PawRestService(RestService):
+    Accepts the same keyword arguments as TM1Service; they are passed
+    unchanged to ExtendedRestService.
+    """
+
     def __init__(self, **kwargs):
-        """Create an instance of RESTService
+        """Initiate the TM1Service
 
         Supported kwargs arguments:
 
@@ -66,69 +99,54 @@ class PawRestService(RestService):
         - **paw_client_id** (str): PAW OAuth client ID. Required with use_paw_oauth. Not the same as application_client_id, which is a TM1 12 engine application client.
         - **paw_client_secret** (str): PAW OAuth client secret, or omit for a public client.
         - **paw_redirect_uri** (str): Loopback redirect URI registered on the PAW OAuth client. Default: "http://127.0.0.1:8000/oauth/paw/callback".
+        - **config_file** (str|Path): config.ini to read settings from; its values override keyword arguments.
+        - **config_section** (str): Section of config_file to read.
+        - **verbose_errors** (bool): When a TI-backed write failure leaves the ``with`` block, append the process error logs to its message. Default: False.
+        - **error_log_limit** (int): Maximum lines to include from each error log with verbose_errors. Default: all.
 
         :param kwargs: See description above for all supported arguments
         """
-        # store kwargs for future use e.g. re_connect on 401 session timeout
-        self._kwargs = kwargs
+        self._tm1_rest = ExtendedRestService(**kwargs)
+        self.annotations = AnnotationService(self._tm1_rest)
+        self.cells = CellService(self._tm1_rest)
+        self.chores = ChoreService(self._tm1_rest)
+        self.cubes = CubeService(self._tm1_rest)
+        self.dimensions = DimensionService(self._tm1_rest)
+        self.elements = ElementService(self._tm1_rest)
+        self.git = GitService(self._tm1_rest)
+        self.hierarchies = HierarchyService(self._tm1_rest)
+        self.processes = ProcessService(self._tm1_rest)
+        self.security = SecurityService(self._tm1_rest)
+        self.subsets = SubsetService(self._tm1_rest)
+        self.applications = ApplicationService(self._tm1_rest)
+        self.views = ViewService(self._tm1_rest)
+        self.sandboxes = SandboxService(self._tm1_rest)
+        self.files = FileService(self._tm1_rest)
+        self.jobs = JobService(self._tm1_rest)
+        self.users = UserService(self._tm1_rest)
+        self.threads = ThreadService(self._tm1_rest)
+        self.sessions = SessionService(self._tm1_rest)
+        self.transaction_logs = TransactionLogService(self._tm1_rest)
+        self.message_logs = MessageLogService(self._tm1_rest)
+        self.configuration = ConfigurationService(self._tm1_rest)
+        self.audit_logs = AuditLogService(self._tm1_rest)
+        self.metrics = MetricService(self._tm1_rest)
 
-        if config := self._kwargs.get('config_file'):
-            self._kwargs.update(read_config_file_section(config, self._kwargs.get('config_section')))
+        # higher level modules
+        self.power_bi = PowerBiService(self._tm1_rest)
+        self.loggers = LoggerService(self._tm1_rest)
 
-        # opt-in interactive PAW sign-in: supplies access_token before the auth mode is determined
-        self._paw_oauth = self._setup_paw_oauth()
+        self._server = None
+        self._monitoring = None
 
-        super().__init__(**self._kwargs)
+        # read after ExtendedRestService so config_file values are included
+        settings = self._tm1_rest._kwargs
+        self._verbose_errors = as_bool(settings.get("verbose_errors"), "verbose_errors")
+        limit = settings.get("error_log_limit")
+        self._error_log_limit = None if limit in (None, "") else int(limit)
 
-
-    def _setup_paw_oauth(self):
-        """Sign in to PAW through the browser when ``use_paw_oauth`` is set.
-
-        Derives the OAuth endpoints from ``base_url``, runs ``PawOAuthSession.login()``
-        (silent if a cached refresh token still works), and supplies the session's
-        ``access_token`` callable as ``access_token``, so the usual ACCESS_TOKEN mode and
-        reconnect handling apply. Returns None when ``use_paw_oauth`` is off.
-        """
-        cache = self._paw_oauth_cache(self._kwargs.get("use_paw_oauth"))
-        if cache is None:
-            return None
-        if self._kwargs.get("access_token"):
-            raise ValueError("'use_paw_oauth' and 'access_token' cannot be combined")
-        if not self._kwargs.get("base_url"):
-            raise ValueError("'use_paw_oauth' requires 'base_url', e.g. 'https://<paw-host>/api/v1/tm1/<database>'")
-        if not self._kwargs.get("paw_client_id"):
-            raise ValueError("'use_paw_oauth' requires 'paw_client_id'")
-
-
-        oauth = PawOAuthSession.from_base_url(
-            self._kwargs["base_url"],
-            client_id=self._kwargs["paw_client_id"],
-            client_secret=self._kwargs.get("paw_client_secret"),
-            redirect_uri=self._kwargs.get("paw_redirect_uri") or DEFAULT_REDIRECT_URI,
-            cache=cache,
-        )
-        oauth.login()
-        self._kwargs["access_token"] = oauth.access_token
-        return oauth
-
-    @staticmethod
-    def _paw_oauth_cache(use_paw_oauth):
-        """Map ``use_paw_oauth`` to a PawOAuthSession cache, or None when it is off.
-
-        Accepts booleans and their config.ini spellings (True means "in_memory"), the cache
-        names "in_memory" and "keyring", or a TokenCache instance.
-        """
-        if use_paw_oauth is None or use_paw_oauth is False:
-            return None
-        if use_paw_oauth is True:
-            return "in_memory"
-        if isinstance(use_paw_oauth, str):
-            value = use_paw_oauth.replace(" ", "").lower()
-            if value in ("", "false"):
-                return None
-            if value == "true":
-                return "in_memory"
-            if value in ("in_memory", "keyring"):
-                return value
-            raise ValueError(f"'use_paw_oauth' must be True, False, 'in_memory', 'keyring' or a TokenCache, not {use_paw_oauth!r}")
-        return use_paw_oauth
+    def __exit__(self, exception_type, exception_value, traceback):
+        """Add process error logs to a write failure if verbose_errors is on, then log out."""
+        if self._verbose_errors and isinstance(exception_value, WRITE_FAILURES):
+            add_error_logs(self, exception_value, self._error_log_limit)
+        super().__exit__(exception_type, exception_value, traceback)

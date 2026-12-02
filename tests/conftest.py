@@ -27,8 +27,8 @@ def pytest_generate_tests(metafunc):
 
 @pytest.fixture(scope="session")
 def tm1(config_section):
-    """One signed-in PawTM1Service per config.ini section, shared by all live tests."""
-    from paw_tm1_service import PawTM1Service
+    """One signed-in ExtendedTM1Service per config.ini section, shared by all live tests."""
+    from tm1py_ext import ExtendedTM1Service
 
-    with PawTM1Service(config_file=str(CONFIG_FILE), config_section=config_section) as service:
+    with ExtendedTM1Service(config_file=str(CONFIG_FILE), config_section=config_section) as service:
         yield service

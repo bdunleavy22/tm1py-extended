@@ -3,9 +3,9 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "paw-tm1-service"
+name = "tm1py-ext"
 version = "0.1.0"
-description = "TM1py TM1Service with Planning Analytics Workspace OAuth sign-in"
+description = "TM1py TM1Service extras: config files, verbose TI errors and PAW OAuth sign-in"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -18,7 +18,7 @@ keyring = ["keyring"]
 test = ["pytest"]
 
 [tool.setuptools.packages.find]
-include = ["paw_tm1_service*"]
+include = ["tm1py_ext*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

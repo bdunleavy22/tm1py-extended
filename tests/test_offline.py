@@ -11,11 +11,12 @@ import pytest
 import requests
 from TM1py.Exceptions import TM1pyWriteFailureException
 
-import paw_tm1_service.tm1_service_with_errors as with_errors
-from paw_tm1_service import oauth
-from paw_tm1_service.oauth import InMemoryTokenCache, KeyringTokenCache, OAuthError, PawOAuthSession
-from paw_tm1_service.rest_service import PawRestService
-from paw_tm1_service.utils.config import read_config_file_section
+import tm1py_ext.errors as errors
+import tm1py_ext.tm1_service as tm1_service
+from tm1py_ext import oauth
+from tm1py_ext.oauth import InMemoryTokenCache, KeyringTokenCache, OAuthError, PawOAuthSession
+from tm1py_ext.rest_service import ExtendedRestService
+from tm1py_ext.utils.config import as_bool, read_config_file_section
 
 BASE_V11 = "https://eu.planning-analytics.cloud.ibm.com/api/v1/tm1/Sales"
 BASE_V12 = "https://us-east-1.planninganalytics.saas.ibm.com/api/ABC123/v0/tm1/Sales"
@@ -67,7 +68,7 @@ def fake_keyring():
 
 
 def test_package_imports_outside_project_folder(tmp_path):
-    code = "import paw_tm1_service as p; print(p.PawTM1Service, p.PawTM1ServiceWithErrors, p.PawOAuthSession)"
+    code = "import tm1py_ext as p; print(p.ExtendedTM1Service, p.PawOAuthSession)"
     result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
@@ -77,7 +78,7 @@ def test_package_imports_outside_project_folder(tmp_path):
 
 def test_keyring_cache_without_keyring_gives_install_hint():
     with mock.patch.dict(sys.modules, {"keyring": None, "keyring.errors": None}):
-        with pytest.raises(ImportError, match=r"paw-tm1-service\[keyring\]"):
+        with pytest.raises(ImportError, match=r"tm1py-ext\[keyring\]"):
             KeyringTokenCache("key")
 
 
@@ -106,7 +107,7 @@ def test_keyring_cache_save_none_clears_all_entries(fake_keyring):
 
 def test_keyring_cache_uses_package_service_name(fake_keyring):
     KeyringTokenCache("key").save_refresh_token("token")
-    assert {service for service, _ in fake_keyring.store} == {"paw_tm1_service"}
+    assert {service for service, _ in fake_keyring.store} == {"tm1py_ext"}
 
 
 # -- PawOAuthSession.from_base_url --------------------------------------------------
@@ -265,7 +266,7 @@ def test_redirect_uri_must_be_http_loopback_with_port(redirect_uri):
         make_session(redirect_uri=redirect_uri)
 
 
-# -- PawRestService use_paw_oauth ---------------------------------------------------
+# -- ExtendedRestService use_paw_oauth ---------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -282,17 +283,17 @@ def test_redirect_uri_must_be_http_loopback_with_port(redirect_uri):
     ],
 )
 def test_use_paw_oauth_maps_to_cache(value, expected):
-    assert PawRestService._paw_oauth_cache(value) == expected
+    assert ExtendedRestService._paw_oauth_cache(value) == expected
 
 
 def test_use_paw_oauth_passes_cache_object_through():
     cache = InMemoryTokenCache()
-    assert PawRestService._paw_oauth_cache(cache) is cache
+    assert ExtendedRestService._paw_oauth_cache(cache) is cache
 
 
 def test_use_paw_oauth_rejects_unknown_value():
     with pytest.raises(ValueError):
-        PawRestService._paw_oauth_cache("sometimes")
+        ExtendedRestService._paw_oauth_cache("sometimes")
 
 
 @pytest.mark.parametrize(
@@ -306,7 +307,7 @@ def test_use_paw_oauth_rejects_unknown_value():
 def test_use_paw_oauth_setup_errors_before_connecting(kwargs, message):
     with mock.patch("TM1py.RestService.__init__") as connect:
         with pytest.raises(ValueError, match=message):
-            PawRestService(use_paw_oauth=True, **kwargs)
+            ExtendedRestService(use_paw_oauth=True, **kwargs)
     connect.assert_not_called()
 
 
@@ -319,16 +320,23 @@ def test_read_config_adds_ini_suffix_and_picks_section(tmp_path):
     assert section["base_url"] == "b"
 
 
-# -- PawTM1ServiceWithErrors ------------------------------------------------------------
+# -- verbose_errors -------------------------------------------------------------------
+
+
+def offline_service(**settings):
+    """ExtendedTM1Service whose REST layer is a mock holding ``settings`` as its resolved kwargs."""
+    rest = mock.Mock(_kwargs=settings, version="11.8.0")
+    with mock.patch.object(tm1_service, "ExtendedRestService", return_value=rest):
+        service = tm1_service.ExtendedTM1Service(**settings)
+    service.logout = mock.Mock()
+    return service
 
 
 def test_write_failure_message_includes_trimmed_error_logs():
     error = TM1pyWriteFailureException(statuses=["Aborted"], error_log_files=["TM1ProcessError_1.log"])
-    with mock.patch.object(with_errors, "PawTM1Service"), mock.patch.object(
-        with_errors, "read_process_error_log", return_value="line 1\nline 2\nline 3"
-    ):
+    with mock.patch.object(errors, "read_process_error_log", return_value="line 1\nline 2\nline 3"):
         with pytest.raises(TM1pyWriteFailureException) as raised:
-            with with_errors.PawTM1ServiceWithErrors(error_log_limit=2):
+            with offline_service(verbose_errors=True, error_log_limit=2):
                 raise error
     assert "TM1ProcessError_1.log" in raised.value.message
     assert "line 2" in raised.value.message
@@ -337,10 +345,35 @@ def test_write_failure_message_includes_trimmed_error_logs():
 
 def test_write_failure_message_notes_unreadable_log():
     error = TM1pyWriteFailureException(statuses=["Aborted"], error_log_files=["missing.log"])
-    with mock.patch.object(with_errors, "PawTM1Service"), mock.patch.object(
-        with_errors, "read_process_error_log", side_effect=RuntimeError("gone")
-    ):
+    with mock.patch.object(errors, "read_process_error_log", side_effect=RuntimeError("gone")):
         with pytest.raises(TM1pyWriteFailureException) as raised:
-            with with_errors.PawTM1ServiceWithErrors():
+            with offline_service(verbose_errors=True):
                 raise error
     assert "could not read missing.log: gone" in raised.value.message
+
+
+def test_write_failure_message_unchanged_by_default():
+    error = TM1pyWriteFailureException(statuses=["Aborted"], error_log_files=["TM1ProcessError_1.log"])
+    original = error.message
+    with mock.patch.object(errors, "read_process_error_log") as read_log:
+        with pytest.raises(TM1pyWriteFailureException):
+            with offline_service():
+                raise error
+    read_log.assert_not_called()
+    assert error.message == original
+
+
+def test_verbose_errors_read_from_config_strings():
+    service = offline_service(verbose_errors="true", error_log_limit="5")
+    assert service._verbose_errors is True
+    assert service._error_log_limit == 5
+
+
+@pytest.mark.parametrize("value, expected", [(None, False), ("", False), ("False", False), ("yes", True), (True, True)])
+def test_as_bool(value, expected):
+    assert as_bool(value) is expected
+
+
+def test_as_bool_rejects_unknown_text():
+    with pytest.raises(ValueError, match="verbose_errors"):
+        as_bool("sometimes", "verbose_errors")
