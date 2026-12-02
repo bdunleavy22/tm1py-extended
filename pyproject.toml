@@ -7,11 +7,22 @@ name = "tm1py-extended"
 version = "0.1.0"
 description = "TM1py TM1Service extras: config files, verbose TI errors, PAW OAuth sign-in and concurrent calls"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Cubewise" }]
 requires-python = ">=3.12"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
 dependencies = [
     "TM1py>=2.5.0",
     "requests",
 ]
+
+[project.urls]
+Repository = "https://github.com/cubewise-na/tm1py-extended"
+Issues = "https://github.com/cubewise-na/tm1py-extended/issues"
 
 [project.optional-dependencies]
 keyring = ["keyring"]
