@@ -5,5 +5,3 @@ __pycache__/
 *.egg-info/
 build/
 dist/
-DECISIONS.md
-.local/
