@@ -22,6 +22,8 @@ Optional extras:
 - `[keyring]`: keep the PAW refresh token in the OS credential store, so later runs sign in without a browser.
 - `[test]`: pytest, and pandas for the stub tests.
 
+To pin a release, add its tag to the URL, e.g. `git+https://github.com/cubewise-na/tm1py-extended@v0.1.0`. Until 1.0, a minor version bump (0.1 to 0.2) may include breaking changes; the [release notes](https://github.com/cubewise-na/tm1py-extended/releases) list them.
+
 ## The two classes
 
 - **`ExtendedTM1Service`** is a drop-in `TM1Service`. It takes every `TM1Service` argument, plus the settings in the table above.
