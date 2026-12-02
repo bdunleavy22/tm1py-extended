@@ -11,12 +11,12 @@ import pytest
 import requests
 from TM1py.Exceptions import TM1pyWriteFailureException
 
-import tm1py_ext.errors as errors
-import tm1py_ext.tm1_service as tm1_service
-from tm1py_ext import oauth
-from tm1py_ext.oauth import InMemoryTokenCache, KeyringTokenCache, OAuthError, PawOAuthSession
-from tm1py_ext.rest_service import ExtendedRestService
-from tm1py_ext.utils.config import as_bool, read_config_file_section
+import tm1py_extended.errors as errors
+import tm1py_extended.tm1_service as tm1_service
+from tm1py_extended import oauth
+from tm1py_extended.oauth import InMemoryTokenCache, KeyringTokenCache, OAuthError, PawOAuthSession
+from tm1py_extended.rest_service import ExtendedRestService
+from tm1py_extended.utils.config import as_bool, read_config_file_section
 
 BASE_V11 = "https://eu.planning-analytics.cloud.ibm.com/api/v1/tm1/Sales"
 BASE_V12 = "https://us-east-1.planninganalytics.saas.ibm.com/api/ABC123/v0/tm1/Sales"
@@ -68,7 +68,7 @@ def fake_keyring():
 
 
 def test_package_imports_outside_project_folder(tmp_path):
-    code = "import tm1py_ext as p; print(p.ExtendedTM1Service, p.PawOAuthSession)"
+    code = "import tm1py_extended as p; print(p.ExtendedTM1Service, p.PawOAuthSession)"
     result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
@@ -78,7 +78,7 @@ def test_package_imports_outside_project_folder(tmp_path):
 
 def test_keyring_cache_without_keyring_gives_install_hint():
     with mock.patch.dict(sys.modules, {"keyring": None, "keyring.errors": None}):
-        with pytest.raises(ImportError, match=r"tm1py-ext\[keyring\]"):
+        with pytest.raises(ImportError, match=r"tm1py-extended\[keyring\]"):
             KeyringTokenCache("key")
 
 
@@ -107,7 +107,7 @@ def test_keyring_cache_save_none_clears_all_entries(fake_keyring):
 
 def test_keyring_cache_uses_package_service_name(fake_keyring):
     KeyringTokenCache("key").save_refresh_token("token")
-    assert {service for service, _ in fake_keyring.store} == {"tm1py_ext"}
+    assert {service for service, _ in fake_keyring.store} == {"tm1py_extended"}
 
 
 # -- PawOAuthSession.from_base_url --------------------------------------------------

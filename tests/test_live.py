@@ -27,7 +27,7 @@ def test_token_refreshes_mid_session(tm1):
 
 
 def test_concurrent_reads(config_section):
-    from tm1py_ext import ConcurrentTM1Service
+    from tm1py_extended import ConcurrentTM1Service
 
     config_file = Path(__file__).resolve().parent.parent / "config.ini"
     with ConcurrentTM1Service(config_file=str(config_file), config_section=config_section, max_workers=5) as tm1:

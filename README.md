@@ -1,4 +1,4 @@
-# tm1py-ext
+# tm1py-extended
 
 `ExtendedTM1Service` is a drop-in TM1py `TM1Service` that adds:
 
@@ -15,13 +15,13 @@ Needs Python 3.12+ and TM1py 2.5.0+, the first release that accepts a callable `
 If you have access to this repo, install with:
 
 ```bash
-pip install "tm1py-ext[keyring] @ git+https://github.com/cubewise-na/paw-tm1-service"
+pip install "tm1py-extended[keyring] @ git+https://github.com/cubewise-na/tm1py-extended"
 ```
 
 Or from a local copy:
 
 ```bash
-pip install path/to/tm1py-ext
+pip install path/to/tm1py_extended
 ```
 
 Optional extras:
@@ -61,7 +61,7 @@ paw_client_secret = <PAW OAuth client secret>
 With a `config.ini` section:
 
 ```python
-from tm1py_ext import ExtendedTM1Service
+from tm1py_extended import ExtendedTM1Service
 
 with ExtendedTM1Service(config_file="config.ini", config_section="my_server") as tm1:
     print(tm1.server.get_server_name())
@@ -70,7 +70,7 @@ with ExtendedTM1Service(config_file="config.ini", config_section="my_server") as
 Or pass the same settings as keyword arguments:
 
 ```python
-from tm1py_ext import ExtendedTM1Service
+from tm1py_extended import ExtendedTM1Service
 
 with ExtendedTM1Service(
     base_url="https://<paw-host>/api/v1/tm1/<database>",
@@ -92,7 +92,7 @@ Set `verbose_errors=True` (or `verbose_errors = true` in `config.ini`). When a w
 ```python
 from TM1py.Exceptions import TM1pyWriteFailureException, TM1pyWritePartialFailureException
 
-from tm1py_ext import ExtendedTM1Service
+from tm1py_extended import ExtendedTM1Service
 
 try:
     with ExtendedTM1Service(
@@ -111,7 +111,7 @@ except (TM1pyWriteFailureException, TM1pyWritePartialFailureException) as error:
 `ConcurrentTM1Service` takes the same settings plus `max_workers` (default 30), which caps concurrent calls and sets the connection pool size. Each service call returns a `Task` straight away and runs on a thread once any Tasks passed into it have finished:
 
 ```python
-from tm1py_ext import ConcurrentTM1Service
+from tm1py_extended import ConcurrentTM1Service
 
 with ConcurrentTM1Service(config_file="config.ini", config_section="my_server", max_workers=10) as tm1:
     names = tm1.sync.cubes.get_all_names()  # tm1.sync: plain blocking TM1py calls
@@ -126,7 +126,7 @@ with ConcurrentTM1Service(config_file="config.ini", config_section="my_server", 
 - Leaving the `with` block waits for every call and raises an `ExceptionGroup` of errors nobody retrieved.
 - With `verbose_errors`, a failed write Task's error includes the process error logs.
 
-Type checkers and IDEs see each call's return type as a `Task` of TM1py's type, from `tm1py_ext/_services.pyi`. After upgrading TM1py, regenerate it with `python -m tm1py_ext.generate_stub`; `test_stub_is_up_to_date` fails until you do.
+Type checkers and IDEs see each call's return type as a `Task` of TM1py's type, from `tm1py_extended/_services.pyi`. After upgrading TM1py, regenerate it with `python -m tm1py_extended.generate_stub`; `test_stub_is_up_to_date` fails until you do.
 
 ## Tests
 

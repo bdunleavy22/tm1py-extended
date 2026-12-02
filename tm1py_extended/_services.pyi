@@ -45,7 +45,7 @@ from requests.models import Response
 from requests.structures import CaseInsensitiveDict
 from typing import Any
 
-from tm1py_ext.concurrent_service import Task
+from tm1py_extended.concurrent_service import Task
 
 
 class TM1Services:

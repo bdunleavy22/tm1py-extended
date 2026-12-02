@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tm1py-ext"
+name = "tm1py-extended"
 version = "0.1.0"
 description = "TM1py TM1Service extras: config files, verbose TI errors, PAW OAuth sign-in and concurrent calls"
 readme = "README.md"
@@ -18,10 +18,10 @@ keyring = ["keyring"]
 test = ["pytest", "pandas"]  # pandas: generate_stub resolves TM1py's DataFrame hints
 
 [tool.setuptools.packages.find]
-include = ["tm1py_ext*"]
+include = ["tm1py_extended*"]
 
 [tool.setuptools.package-data]
-tm1py_ext = ["py.typed", "*.pyi"]
+tm1py_extended = ["py.typed", "*.pyi"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

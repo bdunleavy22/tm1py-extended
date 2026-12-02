@@ -9,8 +9,8 @@ from unittest import mock
 import pytest
 from TM1py.Exceptions import TM1pyWriteFailureException
 
-from tm1py_ext import errors, generate_stub
-from tm1py_ext.concurrent_service import ConcurrentTM1Service
+from tm1py_extended import errors, generate_stub
+from tm1py_extended.concurrent_service import ConcurrentTM1Service
 
 CALL_SECONDS = 0.5
 

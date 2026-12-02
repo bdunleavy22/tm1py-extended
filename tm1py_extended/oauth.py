@@ -11,7 +11,7 @@ use_paw_oauth=True, paw_client_id=..., paw_client_secret=...)`` creates and sign
 a session from the ``base_url``. Use it directly for full control::
 
     from TM1py import TM1Service
-    from tm1py_ext import PawOAuthSession
+    from tm1py_extended import PawOAuthSession
 
     oauth = PawOAuthSession(
         auth_url="https://<host>/oauth2/authorize",
@@ -117,14 +117,14 @@ class KeyringTokenCache(TokenCache):
     opening the browser, until the refresh token expires or is revoked. On Windows the
     token goes to Credential Manager, on macOS to Keychain.
 
-    ``keyring`` is an optional dependency: ``pip install tm1py-ext[keyring]``.
+    ``keyring`` is an optional dependency: ``pip install tm1py-extended[keyring]``.
 
     ``PawOAuthSession(cache="keyring")`` creates one with a key derived from the
     session's token endpoint, client ID and scope. Construct it yourself only to choose
     the key or service name.
     """
 
-    DEFAULT_SERVICE = "tm1py_ext"
+    DEFAULT_SERVICE = "tm1py_extended"
     # Windows Credential Manager rejects values over 2560 bytes (1280 UTF-16 characters),
     # and refresh tokens can be longer, so the token is stored in chunks: "<key>" holds
     # the chunk count and "<key>#<n>" holds each chunk.
@@ -143,7 +143,7 @@ class KeyringTokenCache(TokenCache):
             import keyring.errors
         except ImportError as error:
             raise ImportError(
-                "KeyringTokenCache requires the optional 'keyring' package: pip install tm1py-ext[keyring]"
+                "KeyringTokenCache requires the optional 'keyring' package: pip install tm1py-extended[keyring]"
             ) from error
         if not key:
             raise ValueError("key is required")
