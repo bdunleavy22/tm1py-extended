@@ -1,12 +1,16 @@
 # tm1py-extended
 
-`ExtendedTM1Service` is a drop-in TM1py `TM1Service` that adds:
+Quality-of-life additions to [TM1py](https://github.com/cubewise-code/tm1py), in two classes:
 
-- settings from a `config.ini` section,
-- sign-in through Planning Analytics Workspace (PAW) in the browser (OAuth with PKCE), with the access token refreshed mid-session,
-- process error logs added to TI-backed write failures (`verbose_errors`).
+- **`ExtendedTM1Service`**: a drop-in TM1py `TM1Service`.
+- **`ConcurrentTM1Service`**: the same settings, but each call returns a `Task` and runs on a thread as soon as its inputs are ready.
 
-`ConcurrentTM1Service` takes the same settings and runs each call on a thread as soon as its inputs are ready.
+Both add:
+
+- [**Settings from `config.ini`**](#setup): any `TM1Service` argument, read from a section of an ini file.
+- [**PAW sign-in**](#paw-sign-in): sign in through Planning Analytics Workspace in the browser (OAuth with PKCE), with the access token refreshed mid-session.
+- [**Verbose TM1 errors**](#verbose-tm1-errors): when a TI-backed write fails, its process error logs are added to the exception message.
+- [**Concurrent calls**](#concurrent-calls) (`ConcurrentTM1Service` only).
 
 ## Install
 
@@ -35,10 +39,32 @@ pip install -e ".[keyring,test]"
 
 ## Setup
 
-Add one section per server to `config.ini`:
+Add one section per server to `config.ini`. A section takes any `TM1Service` argument, plus this package's own settings:
 
 ```ini
 [my_server]
+address = tm1.example.com
+port = 12354
+ssl = true
+user = admin
+password = <password>
+; optional: add process error logs to write failures, up to 20 lines per log
+verbose_errors = true
+error_log_limit = 20
+```
+
+Comments must be on their own line: `configparser` keeps a trailing `; comment` as part of the value.
+
+True/false settings accept `true`/`false`, `yes`/`no`, `on`/`off` or `1`/`0`.
+
+`config.ini` holds secrets and is excluded from git.
+
+### PAW sign-in
+
+To sign in through PAW instead, point `base_url` at PAW and turn on `use_paw_oauth`:
+
+```ini
+[my_paw_server]
 base_url = https://<paw-host>/api/v1/tm1/<database>
 use_paw_oauth = true
 paw_client_id = <PAW OAuth client ID>
@@ -54,7 +80,7 @@ paw_client_secret = <PAW OAuth client secret>
   - TM1 11 on IBM Cloud works without it.
 - **Redirect URI**: the PAW OAuth client must have `http://127.0.0.1:8000/oauth/paw/callback` registered, or set `paw_redirect_uri` to the one it has. It must use `127.0.0.1` or `[::1]` with an explicit port, not `localhost`.
 
-`config.ini` holds secrets and is excluded from git.
+The first sign-in opens a browser tab, which closes itself afterwards if the browser allows it. With `keyring`, later runs sign in without a browser until the refresh token expires.
 
 ## Use
 
@@ -83,11 +109,12 @@ with ExtendedTM1Service(
 
 Any other `TM1Service` argument (e.g. `timeout`, `session_context`) can be passed the same way. When `config_file` is given, its values override keyword arguments with the same name.
 
-The first sign-in opens a browser tab, which closes itself afterwards if the browser allows it.
-
 ### Verbose TM1 errors
 
-Set `verbose_errors=True` (or `verbose_errors = true` in `config.ini`). When a write that runs a TI process fails (e.g. `use_blob=True` or `use_ti=True`) and the error leaves the `with` block, the process error logs are added to the exception message:
+Set `verbose_errors=True` (or `verbose_errors = true` in `config.ini`). When a write that runs a TI process fails (e.g. `use_blob=True` or `use_ti=True`), the process error logs are added to the exception message:
+
+- **`ExtendedTM1Service`:** when the error leaves the `with` block.
+- **`ConcurrentTM1Service`:** when the write Task fails, so the logs are there however the error reaches you.
 
 ```python
 from TM1py.Exceptions import TM1pyWriteFailureException, TM1pyWritePartialFailureException
@@ -108,25 +135,53 @@ except (TM1pyWriteFailureException, TM1pyWritePartialFailureException) as error:
 
 ### Concurrent calls
 
-`ConcurrentTM1Service` takes the same settings plus `max_workers` (default 30), which caps concurrent calls and sets the connection pool size. Each service call returns a `Task` straight away and runs on a thread once any Tasks passed into it have finished:
+`ConcurrentTM1Service` takes the same settings plus `max_workers` (default 30), which caps concurrent calls and sets the connection pool size. Each service call returns a `Task` straight away and starts on a thread once any Tasks passed into it have finished:
 
 ```python
 from tm1py_extended import ConcurrentTM1Service
 
 with ConcurrentTM1Service(config_file="config.ini", config_section="my_server", max_workers=10) as tm1:
     names = tm1.sync.cubes.get_all_names()  # tm1.sync: plain blocking TM1py calls
-    dimensions = [tm1.cubes.get_dimension_names(name) for name in names]  # all start at once
-    for name, dims in zip(names, tm1.gather(*dimensions)):
-        print(name, dims)
+    dimensions = {name: tm1.cubes.get_dimension_names(name) for name in names}  # all start at once
+    tm1.gather()  # wait for every call started so far
+    for name, dims in dimensions.items():
+        print(name, dims.result())
 ```
 
-- `task.result()` waits for one Task and returns its value or raises its error.
-- `tm1.gather(a, b)` waits for every call started so far and returns the values of `a` and `b`.
-- `tm1.after([write], tm1.processes.execute_with_return, "report")` starts a call only once `write` has finished.
-- Leaving the `with` block waits for every call and raises an `ExceptionGroup` of errors nobody retrieved.
-- With `verbose_errors`, a failed write Task's error includes the process error logs.
+**Chaining.** Pass a Task where a value is expected, and the call waits for it. `task[i]` and `task.attr` are Tasks too:
 
-Type checkers and IDEs see each call's return type as a `Task` of TM1py's type, from `tm1py_extended/_services.pyi`. After upgrading TM1py, regenerate it with `python -m tm1py_extended.generate_stub`; `test_stub_is_up_to_date` fails until you do.
+```python
+cube = tm1.cubes.get("Sales")                       # Task of a Cube
+first_dim = tm1.dimensions.get(cube.dimensions[0])  # starts once the cube arrives
+rules = cube.rules                                  # Task of the cube's Rules
+```
+
+**Waiting and ordering**
+
+- `task.result()` waits for one Task and returns its value or raises its error.
+- `tm1.gather(a, b)` waits for every call started so far and returns `(a's value, b's value)`; with one Task it returns that value on its own.
+- `tm1.after([write], tm1.processes.execute_with_return, "report")` starts a call only once `write` has finished, for steps that don't take each other's results.
+- `tm1.sync` doesn't wait for running Tasks: call `.result()` on a background write before a sync read that depends on it.
+
+A Task can't be used as a plain value: `if task`, `for x in task` and `task == value` raise `TypeError`. Call `.result()` first.
+
+**Errors.** A call whose input Task failed doesn't run; it fails with the same error. Leaving the `with` block waits for every call, then raises an `ExceptionGroup` of the errors nobody retrieved with `result()` or `gather()`. Errors you've already retrieved aren't raised again. A failed Task's traceback starts at the line that created it:
+
+```python
+from TM1py.Exceptions import TM1pyRestException
+
+from tm1py_extended import ConcurrentTM1Service
+
+try:
+    with ConcurrentTM1Service(config_file="config.ini", config_section="my_server") as tm1:
+        for name in ["Sales", "Missing"]:
+            tm1.cubes.get(name)
+except* TM1pyRestException as group:
+    for error in group.exceptions:
+        print(error)
+```
+
+**Types.** `Task` is exported for your own annotations, e.g. `def total(cube: Task[Cube]) -> ...`. Type checkers and IDEs see each call's return type as a `Task` of TM1py's type, from `tm1py_extended/_services.pyi`. After upgrading TM1py, regenerate it with `python -m tm1py_extended.generate_stub`; `test_stub_is_up_to_date` fails until you do.
 
 ## Tests
 
