@@ -5,9 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tm1py-ext"
 version = "0.1.0"
-description = "TM1py TM1Service extras: config files, verbose TI errors and PAW OAuth sign-in"
+description = "TM1py TM1Service extras: config files, verbose TI errors, PAW OAuth sign-in and concurrent calls"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "TM1py @ git+https://github.com/cubewise-code/tm1py@e5a1929eba1d145d357e4b56ed65223f7b4f0ebd",
     "requests",
@@ -15,10 +15,13 @@ dependencies = [
 
 [project.optional-dependencies]
 keyring = ["keyring"]
-test = ["pytest"]
+test = ["pytest", "pandas"]  # pandas: generate_stub resolves TM1py's DataFrame hints
 
 [tool.setuptools.packages.find]
 include = ["tm1py_ext*"]
+
+[tool.setuptools.package-data]
+tm1py_ext = ["py.typed", "*.pyi"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

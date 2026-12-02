@@ -6,9 +6,11 @@
 - sign-in through Planning Analytics Workspace (PAW) in the browser (OAuth with PKCE), with the access token refreshed mid-session,
 - process error logs added to TI-backed write failures (`verbose_errors`).
 
+`ConcurrentTM1Service` takes the same settings and runs each call on a thread as soon as its inputs are ready.
+
 ## Install
 
-Needs Python 3.10+. TM1py is pinned to [tm1py PR 1498](https://github.com/cubewise-code/tm1py/pull/1498) until it is released, so `git` must be available.
+Needs Python 3.12+. TM1py is pinned to [tm1py PR 1498](https://github.com/cubewise-code/tm1py/pull/1498) until it is released, so `git` must be available.
 
 If you have access to this repo, install with:
 
@@ -25,7 +27,7 @@ pip install path/to/tm1py-ext
 Optional extras:
 
 - `[keyring]`: keep the refresh token in the OS credential store, so later runs sign in without a browser.
-- `[test]`: pytest, for running the tests.
+- `[test]`: pytest, and pandas for the stub tests.
 
 ```bash
 pip install -e ".[keyring,test]"
@@ -104,6 +106,28 @@ except (TM1pyWriteFailureException, TM1pyWritePartialFailureException) as error:
     print(error.message)  # TM1py's message, then each error log's file name and contents
 ```
 
+### Concurrent calls
+
+`ConcurrentTM1Service` takes the same settings plus `max_workers` (default 30), which caps concurrent calls and sets the connection pool size. Each service call returns a `Task` straight away and runs on a thread once any Tasks passed into it have finished:
+
+```python
+from tm1py_ext import ConcurrentTM1Service
+
+with ConcurrentTM1Service(config_file="config.ini", config_section="my_server", max_workers=10) as tm1:
+    names = tm1.sync.cubes.get_all_names()  # tm1.sync: plain blocking TM1py calls
+    dimensions = [tm1.cubes.get_dimension_names(name) for name in names]  # all start at once
+    for name, dims in zip(names, tm1.gather(*dimensions)):
+        print(name, dims)
+```
+
+- `task.result()` waits for one Task and returns its value or raises its error.
+- `tm1.gather(a, b)` waits for every call started so far and returns the values of `a` and `b`.
+- `tm1.after([write], tm1.processes.execute_with_return, "report")` starts a call only once `write` has finished.
+- Leaving the `with` block waits for every call and raises an `ExceptionGroup` of errors nobody retrieved.
+- With `verbose_errors`, a failed write Task's error includes the process error logs.
+
+Type checkers and IDEs see each call's return type as a `Task` of TM1py's type, from `tm1py_ext/_services.pyi`. After upgrading TM1py, regenerate it with `python -m tm1py_ext.generate_stub`; `test_stub_is_up_to_date` fails until you do.
+
 ## Tests
 
 ```bash
@@ -116,4 +140,4 @@ runs the offline tests (no server needed).
 pytest -m live
 ```
 
-runs read-only tests once for every section in `config.ini`, with one browser sign-in per section.
+runs read-only tests once for every section in `config.ini`. Each section signs in once for the shared service; `in_memory` sections sign in once more for the concurrent test.
