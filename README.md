@@ -22,7 +22,7 @@ Optional extras:
 - `[keyring]`: keep the PAW refresh token in the OS credential store, so later runs sign in without a browser.
 - `[test]`: pytest, and pandas for the stub tests.
 
-To pin a release, use e.g. `tm1py-extended==0.1.0`. Until 1.0, a minor version bump (0.1 to 0.2) may include breaking changes; the [release notes](https://github.com/cubewise-na/tm1py-extended/releases) list them.
+To pin a release, use e.g. `tm1py-extended==0.1.0`. Until 1.0, a minor version bump (0.1 to 0.2) may include breaking changes; the [release notes](https://github.com/bdunleavy22/tm1py-extended/releases) list them.
 
 ## The two classes
 
