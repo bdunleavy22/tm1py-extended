@@ -22,8 +22,8 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/cubewise-na/tm1py-extended"
-Issues = "https://github.com/cubewise-na/tm1py-extended/issues"
+Repository = "https://github.com/bdunleavy22/tm1py-extended"
+Issues = "https://github.com/bdunleavy22/tm1py-extended/issues"
 
 [project.optional-dependencies]
 keyring = ["keyring"]
