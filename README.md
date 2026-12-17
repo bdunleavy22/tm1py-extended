@@ -112,6 +112,8 @@ except (TM1pyWriteFailureException, TM1pyWritePartialFailureException) as error:
 
 `ConcurrentTM1Service` returns a `Task` from every service call straight away, and starts the call on a thread once any Tasks passed into it have finished. `max_workers` (default 30) caps concurrent calls and also sets the connection pool size.
 
+It connects when created. Use it in a `with` block, or keep it open and share it across functions, then call `tm1.close()` when you're done. Like `TM1Service`, an unclosed service never logs out: its session and idle threads last until the object is garbage-collected. It can't be shared across processes; pass TM1py's `session_id` to a new service in each process instead.
+
 ```python
 from tm1py_extended import ConcurrentTM1Service
 
@@ -135,12 +137,13 @@ rules = cube.rules                                  # Task of the cube's Rules
 
 - `task.result()` waits for one Task and returns its value or raises its error.
 - `tm1.gather(a, b)` waits for every call started so far and returns `(a's value, b's value)`; with one Task it returns that value on its own.
+- `with tm1.group():` waits, when the block ends, for the calls started inside it (including from functions it calls), and raises their errors not yet retrieved. Calls started elsewhere don't hold it up.
 - `tm1.after([write], tm1.processes.execute_with_return, "report")` starts a call only once `write` has finished, for steps that don't take each other's results.
 - `tm1.sync` doesn't wait for running Tasks: call `.result()` on a background write before a sync read that depends on it.
 
 A Task can't be used as a plain value: `if task`, `for x in task` and `task == value` raise `TypeError`. Call `.result()` first.
 
-**Errors.** A call whose input Task failed doesn't run; it fails with the same error. Leaving the `with` block waits for every call, then raises an `ExceptionGroup` of the errors nobody retrieved with `result()` or `gather()`. Errors you've already retrieved aren't raised again. A failed Task's traceback starts at the line that created it.
+**Errors.** A call whose input Task failed doesn't run; it fails with the same error. Leaving the `with` block, or `close()`, waits for every call, then raises an `ExceptionGroup` of the errors nobody retrieved with `result()`, `gather()` or a `group()`. If you never close the service and never retrieve an error, nobody sees it. Errors you've already retrieved aren't raised again. A failed Task's traceback starts at the line that created it.
 
 ```python
 from TM1py.Exceptions import TM1pyRestException

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tm1py-extended"
-version = "0.1.0"
+version = "0.2.0"
 description = "TM1py TM1Service extras: config files, verbose TI errors, PAW OAuth sign-in and concurrent calls"
 readme = "README.md"
 license = "MIT"

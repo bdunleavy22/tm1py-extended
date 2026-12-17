@@ -2,6 +2,7 @@
 import inspect
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor, wait
+from contextvars import ContextVar
 from types import FrameType, TracebackType
 from typing import Any, overload
 
@@ -22,7 +23,7 @@ class Task[T]:
         try:
             return self._future.result()
         except Exception as exc:
-            self._owner._reported.add(exc)
+            exc._tm1_reported = True
             raise exc.with_traceback(getattr(exc, "_tm1_traceback", exc.__traceback__))
 
     def __getitem__(self, key) -> "Task[Any]":
@@ -89,10 +90,10 @@ class _Proxy:
 class ConcurrentTM1Service(TM1Services):
     """Connect to TM1; each call starts on a thread once its input Tasks finish.
 
-    Leaving the 'with' block waits for every call, raises errors nobody retrieved, then exits the
-    underlying ExtendedTM1Service (which logs out). With verbose_errors, a failed write Task's error
-    includes the process error logs.
-    Finished Tasks still return their values after the block.
+    Use it in a 'with' block, or call close() when done. Closing waits for every call, raises
+    errors nobody retrieved, then exits the underlying ExtendedTM1Service (which logs out).
+    With verbose_errors, a failed write Task's error includes the process error logs.
+    Finished Tasks still return their values after closing.
     """
 
     def __init__(self, *, max_workers: int = 30, service_class: type = ExtendedTM1Service, **config):
@@ -104,22 +105,31 @@ class ConcurrentTM1Service(TM1Services):
         if max_workers < 1:
             raise ValueError("max_workers must be at least 1")
         self.max_workers = max_workers
-        self._service_class = service_class
-        self._config = config
-        self._service = None
-        self._pool: ThreadPoolExecutor  # set in __enter__
-        self._tasks: list[Task] = []
-        self._reported: set[BaseException] = set()  # errors already raised to the caller
+        self._tasks: list[Task] = []  # Tasks whose errors have not been collected yet
         self._lock = threading.Lock()
-        self._open = False
+        self._group: ContextVar["_Group | None"] = ContextVar("tm1_group", default=None)
+        self._service = service_class(**config, connection_pool_size=max_workers)
+        self._pool = ThreadPoolExecutor(max_workers)
+        self._open = True
 
     def __enter__(self) -> "ConcurrentTM1Service":
-        self._service = self._service_class(**self._config, connection_pool_size=self.max_workers)
-        self._pool = ThreadPoolExecutor(self.max_workers)
-        self._open = True
+        self._check_open()
         return self
 
     def __exit__(self, exc_type, exc, tb):
+        self._close(exc_type, exc, tb)
+
+    def close(self):
+        """Wait for every call, log out, then raise an ExceptionGroup of errors not yet retrieved.
+
+        Does nothing if already closed.
+        """
+        self._close(None, None, None)
+
+    def _close(self, exc_type, exc, tb):
+        """Close; raise unretrieved errors only if no error (exc) is already propagating."""
+        if not self._open:
+            return
         try:
             errors = self._wait_all()
             if errors and exc_type is None:
@@ -128,6 +138,14 @@ class ConcurrentTM1Service(TM1Services):
             self._open = False
             self._pool.shutdown(wait=True)
             self._service.__exit__(exc_type, exc, tb)
+
+    def group(self) -> "_Group":
+        """Return a context manager; leaving its 'with' block waits for the calls started inside it.
+
+        Raises an ExceptionGroup of those calls' errors not yet retrieved; they are not raised again later.
+        """
+        self._check_open()
+        return _Group(self)
 
     def __getattr__(self, name):
         """Pass service attributes (cubes, processes, ...) through so their methods start Tasks."""
@@ -142,9 +160,9 @@ class ConcurrentTM1Service(TM1Services):
         return self._service
 
     def _check_open(self):
-        """Raise unless inside the 'with' block."""
+        """Raise if closed."""
         if not self._open:
-            raise RuntimeError("Use ConcurrentTM1Service inside its 'with' block")
+            raise RuntimeError("ConcurrentTM1Service is closed")
 
     @overload
     def gather(self) -> tuple[()]: ...
@@ -180,13 +198,21 @@ class ConcurrentTM1Service(TM1Services):
         return values[0] if len(values) == 1 else values
 
     def _wait_all(self) -> list[Exception]:
-        """Wait for every Task so far; return each distinct error not yet reported and mark it reported."""
+        """Collect every Task so far; see _collect."""
         with self._lock:
             tasks = list(self._tasks)
+        return self._collect(tasks)
+
+    def _collect(self, tasks: list[Task]) -> list[Exception]:
+        """Wait for tasks and forget them; return each distinct error not yet reported and mark it reported."""
         wait([task._future for task in tasks])
+        collected = {id(task) for task in tasks}
+        with self._lock:
+            self._tasks = [task for task in self._tasks if id(task) not in collected]
         errors = [exc for exc in dict.fromkeys(task._future.exception() for task in tasks)
-                  if isinstance(exc, Exception) and exc not in self._reported]
-        self._reported.update(errors)
+                  if isinstance(exc, Exception) and not getattr(exc, "_tm1_reported", False)]
+        for exc in errors:
+            exc._tm1_reported = True
         return errors
 
     def after(self, prerequisites: list[Task], method: _Method, *args, **kwargs) -> Task[Any]:
@@ -208,8 +234,12 @@ class ConcurrentTM1Service(TM1Services):
             raise
 
     def _track(self, task: Task):
+        """Remember task for error collection, in the service and in the current group if any."""
+        group = self._group.get()
         with self._lock:
             self._tasks.append(task)
+            if group is not None:
+                group._tasks.append(task)
 
     def _submit(self, fn, args, kwargs, prerequisites) -> Task[Any]:
         """Return a Task for fn(*args, **kwargs), started on the pool once all inputs finish."""
@@ -251,6 +281,29 @@ class ConcurrentTM1Service(TM1Services):
         for t in inputs:
             t._future.add_done_callback(input_done)
         return task
+
+
+class _Group:
+    """Calls started inside its 'with' block, in this thread; leaving the block waits for them."""
+
+    def __init__(self, owner: ConcurrentTM1Service):
+        self._owner = owner
+        self._tasks: list[Task] = []
+
+    def __enter__(self) -> "_Group":
+        self._token = self._owner._group.set(self)
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self._owner._group.reset(self._token)
+        with self._owner._lock:
+            tasks = list(self._tasks)
+        if exc_type is not None:
+            wait([task._future for task in tasks])  # leave errors for gather() or close()
+            return
+        errors = self._owner._collect(tasks)
+        if errors:
+            raise ExceptionGroup(f"{len(errors)} TM1 call(s) failed", errors)
 
 
 def _value(arg):

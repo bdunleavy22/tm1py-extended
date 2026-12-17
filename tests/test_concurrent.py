@@ -292,8 +292,8 @@ def test_sync_is_the_service():
         assert tm1.sync is FakeService.last
         assert tm1.sync.cubes.get_all_names()[3] == "Sales"
     try:
-        connect().sync
-        raise AssertionError("sync outside 'with' allowed")
+        tm1.sync
+        raise AssertionError("sync after close allowed")
     except RuntimeError:
         pass
 
@@ -310,7 +310,7 @@ def test_closed_raises_but_finished_tasks_work():
             misuse()
             raise AssertionError("closed ConcurrentTM1Service accepted a call")
         except RuntimeError as exc:
-            assert "'with' block" in str(exc)
+            assert "closed" in str(exc)
 
 
 def test_failed_start_fails_task_instead_of_hanging():
@@ -355,11 +355,101 @@ def test_task_guards():
                 raise AssertionError("misuse allowed")
             except TypeError:
                 pass
-    try:
-        connect().cubes
-        raise AssertionError("use outside 'with' allowed")
-    except RuntimeError:
-        pass
+
+
+def test_works_without_with_block():
+    tm1 = connect()
+    cube_name = tm1.cubes.get_all_names()[3]
+    assert tm1.gather(tm1.cubes.get_dimension_names(cube_name)[2]) == "Sales_d2"
+    assert tm1.sync is FakeService.last
+    tm1.close()
+    assert FakeService.last.logged_out
+
+
+def test_close_raises_unretrieved_errors_once_and_repeats_quietly():
+    tm1 = connect()
+    tm1.processes.execute_with_return("broken")
+    with pytest.raises(ExceptionGroup) as raised:
+        tm1.close()
+    assert str(raised.value.exceptions[0]) == "process failed"
+    assert FakeService.last.logged_out
+    tm1.close()  # already closed: does nothing
+
+
+def test_close_does_not_raise_errors_gather_reported():
+    tm1 = connect()
+    tm1.processes.execute_with_return("broken")
+    with pytest.raises(ExceptionGroup):
+        tm1.gather()
+    tm1.close()
+
+
+def test_with_block_after_close_raises():
+    tm1 = connect()
+    tm1.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        with tm1:
+            pass
+
+
+def test_collected_tasks_are_forgotten_but_still_work():
+    tm1 = connect()
+    names = tm1.cubes.get_all_names()
+    first = names[0]
+    tm1.gather()
+    assert tm1._tasks == []
+    assert first.result() == "c0" and names.result()[3] == "Sales"
+    tm1.close()
+
+
+# -- group() ----------------------------------------------------------------------------
+
+
+def test_group_waits_for_its_calls_but_not_outside_ones():
+    with connect() as tm1:
+        outside = tm1.processes.execute_with_return("outside")
+        with tm1.group():
+            inside = tm1.cubes.get("Sales")
+        assert inside._future.done()
+        assert not outside._future.done()
+
+
+def test_group_includes_calls_from_helper_functions_and_derived_tasks():
+    def helper(tm1):
+        return tm1.cubes.get_all_names()
+
+    with connect() as tm1:
+        with tm1.group() as group:
+            names = helper(tm1)
+            last = names[3]
+        assert len(group._tasks) == 2
+        assert last._future.done()
+
+
+def test_group_raises_its_errors_once():
+    tm1 = connect()
+    with pytest.raises(ExceptionGroup) as raised:
+        with tm1.group():
+            tm1.processes.execute_with_return("broken")
+    assert str(raised.value.exceptions[0]) == "process failed"
+    tm1.close()  # not raised again
+
+
+def test_group_adds_nothing_to_an_error_in_its_block():
+    tm1 = connect()
+    with pytest.raises(KeyError):
+        with tm1.group():
+            tm1.processes.execute_with_return("broken")
+            raise KeyError("in block")
+    with pytest.raises(ExceptionGroup):  # still unreported, so close raises it
+        tm1.close()
+
+
+def test_group_ignores_other_services_calls():
+    with connect() as a, connect() as b:
+        with a.group() as group:
+            b.cubes.get("Sales")
+        assert group._tasks == []
 
 
 @pytest.mark.skipif(sys.version_info < (3, 14), reason="stub is generated on 3.14; older versions write unions as typing.Union")
